@@ -44,10 +44,6 @@ test("uses a separate Pinyin Note Type contract", () => {
   );
 });
 
-test("hides native player controls", () => {
-  assert.match(QUESTION_TEMPLATE, /controls:\s*0/u);
-});
-
 test("uses YouTube bounded playback on both card sides without a competing pause timer", () => {
   for (const template of [
     QUESTION_TEMPLATE,

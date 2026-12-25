@@ -41,7 +41,7 @@ test("loads the production extension and reports unsupported pages", async ({
 test("popup keeps its header, actions, and focus rings inside 360px", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   const source = await openYouTubeFixture(context);
   const [tab] = await worker.evaluate(() =>
     chrome.tabs.query({ url: "https://www.youtube.com/watch*" }),
@@ -50,14 +50,7 @@ test("popup keeps its header, actions, and focus rings inside 360px", async ({
     (tabId) => chrome.tabs.update(tabId, { active: true }),
     tab.id,
   );
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await popup.setViewportSize({ width: 360, height: 720 });
   await popup.emulateMedia({ colorScheme: "dark" });
   await expect(popup.locator("#download-apkg")).toBeEnabled();
@@ -155,7 +148,7 @@ test("toolbar popup shows the active preview title without actions", async ({
 test("requests first-run YouTube preview permission from Preview", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   const source = await openYouTubeFixture(context, {
     singleStandardTrack: true,
   });
@@ -167,14 +160,7 @@ test("requests first-run YouTube preview permission from Preview", async ({
     tab.id,
   );
 
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await expect(popup.locator("#heading")).toHaveText("1 caption track");
   await expect(popup.locator("#translation-field")).toBeHidden();
   await expect(popup.locator("#status")).toBeHidden();
@@ -211,7 +197,7 @@ test("resumes Preview once after permission approval closes the popup", async ({
   const { context, extensionId, messenger, worker } = extension;
   const source = await openYouTubeFixture(context);
   await source.bringToFront();
-  await installDeferredPopupPermission(worker, false, "preview");
+  await installDeferredPopupPermission(worker, "preview");
   const popup = await openToolbarPopup({ context, extensionId, worker });
   try {
     await expect
@@ -292,14 +278,7 @@ test("scopes the YouTube preview identity to extension embeds", async ({
     tab.id,
   );
 
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await expect(popup.locator("#heading")).toHaveText("3 caption tracks");
   await expect(popup.locator("#status")).toBeHidden();
   await expect(popup.locator("#video-title")).toHaveCount(0);
@@ -359,7 +338,7 @@ test("scopes the YouTube preview identity to extension embeds", async ({
 test("keeps popup package delivery scoped to its Draft", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   await installPackageSpies(context);
   await context.addInitScript(() => {
     globalThis.__youtubePermissionChecks = [];
@@ -386,14 +365,7 @@ test("keeps popup package delivery scoped to its Draft", async ({
     (tabId) => chrome.tabs.update(tabId, { active: true }),
     tab.id,
   );
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await expect(popup.locator("#download-apkg")).toBeEnabled();
 
   await popup.evaluate(() => {
@@ -637,13 +609,11 @@ test("downloads and opens a package from the toolbar popup", async ({
 
 for (const scenario of [
   {
-    action: "preview",
     change: "video",
     expectedStatus: "Source Video changed. Try again.",
     label: "preview Source Video",
   },
   {
-    action: "preview",
     change: "track",
     expectedStatus: "Caption Track changed. Choose another caption track.",
     label: "preview Target Caption Track",
@@ -653,7 +623,7 @@ for (const scenario of [
     extension,
   }) => {
     const { context, extensionId, worker } = extension;
-    await installDeferredPopupPermission(worker, false, scenario.action);
+    await installDeferredPopupPermission(worker, "preview");
     const source = await openYouTubeFixture(context);
     const [tab] = await worker.evaluate(() =>
       chrome.tabs.query({ url: "https://www.youtube.com/watch*" }),
@@ -670,12 +640,8 @@ for (const scenario of [
           popup.evaluate("document.querySelector('#download-apkg')?.disabled"),
         )
         .toBe(false);
-      if (scenario.action === "preview") {
-        await popup.evaluate("chrome.permissions.contains = async () => false");
-      }
-      await popup.click(
-        scenario.action === "preview" ? "#primary-action" : "#download-apkg",
-      );
+      await popup.evaluate("chrome.permissions.contains = async () => false");
+      await popup.click("#primary-action");
       await expect
         .poll(() =>
           worker.evaluate(() => globalThis.__popupPermissionRequestStarted),
@@ -763,7 +729,7 @@ for (const granted of [true, false]) {
     extension,
   }) => {
     const { context, extensionId, worker } = extension;
-    await installDeferredPopupPermission(worker, false, "open-package");
+    await installDeferredPopupPermission(worker, "open-package");
     await worker.evaluate(() => {
       globalThis.__createdPackages = [];
       chrome.downloads.onCreated.addListener((item) => {
@@ -884,7 +850,7 @@ for (const granted of [true, false]) {
 test("disables generation when only auto-generated captions exist", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   const source = await openYouTubeFixture(context, {
     onlyAutoGeneratedTrack: true,
   });
@@ -896,14 +862,7 @@ test("disables generation when only auto-generated captions exist", async ({
     tab.id,
   );
 
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
 
   await expect(popup.locator("#heading")).toHaveText("No supported captions");
   await expect(popup.locator("#status")).toBeHidden();
@@ -1160,7 +1119,7 @@ test("keeps uncertain Translation alignment selected and exportable", async ({
 test("uses only the active video's distinct supported tracks after navigation", async ({
   extension,
 }) => {
-  const { context, extensionId, messenger, worker } = extension;
+  const { context, messenger, worker } = extension;
   const source = await openYouTubeFixture(context);
   const currentVideoId = "lmnopqrstuv";
   await source.evaluate((videoId) => {
@@ -1211,14 +1170,7 @@ test("uses only the active video's distinct supported tracks after navigation", 
     (tabId) => chrome.tabs.update(tabId, { active: true }),
     tab.id,
   );
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await expect(popup.locator("#heading")).toHaveText("1 caption track");
   await expect(popup.locator("#target-track option")).toHaveText(["Chinese"]);
   await expect(popup.locator("#target-track")).toHaveValue(".zh");
@@ -1273,7 +1225,7 @@ test("binds fresh captions to the selected same-locale track", async ({
 test("rejects a Source Video navigation during capture and offers retry", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   const source = await openYouTubeFixture(context, {
     navigateDuringCapture: true,
   });
@@ -1285,14 +1237,7 @@ test("rejects a Source Video navigation during capture and offers retry", async 
     tab.id,
   );
 
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await popup.evaluate(() => {
     const sendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = (message) => {
@@ -1370,7 +1315,7 @@ test("binds capture to the inspected track language and kind", async ({
 test("preserves a direct Translation choice when Target changes", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   const source = await openYouTubeFixture(context);
   await source.evaluate(() => {
     const current = structuredClone(window.__fixtureResponse);
@@ -1391,14 +1336,7 @@ test("preserves a direct Translation choice when Target changes", async ({
     tab.id,
   );
 
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await expect(popup.locator("#translation-track")).toHaveValue(".en-GB");
 
   await popup.locator("#translation-track").selectOption(".fr");
@@ -1412,7 +1350,7 @@ test("preserves a direct Translation choice when Target changes", async ({
 test("omits Track two when the popup selects no second caption track", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   const source = await openYouTubeFixture(context);
   const [tab] = await worker.evaluate(() =>
     chrome.tabs.query({ url: "https://www.youtube.com/watch*" }),
@@ -1421,14 +1359,7 @@ test("omits Track two when the popup selects no second caption track", async ({
     (tabId) => chrome.tabs.update(tabId, { active: true }),
     tab.id,
   );
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await expect(popup.locator("#translation-track")).toHaveValue(".en-GB");
   await expect(
     popup.getByRole("option", { name: "No second track", exact: true }),
@@ -1474,14 +1405,7 @@ test("omits Track two when the popup selects no second caption track", async ({
     (tabId) => chrome.tabs.update(tabId, { active: true }),
     tab.id,
   );
-  const nextPopupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const nextPopup = await nextPopupPromise;
+  const nextPopup = await openPopupTab(extension);
   await expect(nextPopup.locator("#target-track")).toHaveValue(".zh-Hans");
   await expect(nextPopup.locator("#translation-track")).toHaveValue("");
   await nextPopup.close();
@@ -1841,7 +1765,7 @@ for (const captureAction of ["#primary-action", "#download-apkg"]) {
   test(`stops caption capture on HTTP 429 and disables retry from ${captureAction}`, async ({
     extension,
   }) => {
-    const { context, extensionId, worker } = extension;
+    const { context, worker } = extension;
     const source = await openYouTubeFixture(context, {
       captionRateLimited: true,
     });
@@ -1853,14 +1777,7 @@ for (const captureAction of ["#primary-action", "#download-apkg"]) {
       tab.id,
     );
 
-    const popupPromise = context.waitForEvent("page", (page) =>
-      page.url().includes("/popup/popup.html"),
-    );
-    await worker.evaluate(
-      (url) => chrome.tabs.create({ active: false, url }),
-      `chrome-extension://${extensionId}/popup/popup.html`,
-    );
-    const popup = await popupPromise;
+    const popup = await openPopupTab(extension);
     await expect(popup.locator("#status")).toBeHidden();
 
     await popup.locator(captureAction).click();
@@ -2085,7 +2002,7 @@ test("explains when the watch page returns no player metadata", async ({
 test("offers Try again after the watch-page capture contract recovers", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { context, worker } = extension;
   const source = await openYouTubeFixture(context, {
     brokenInitially: true,
   });
@@ -2097,14 +2014,7 @@ test("offers Try again after the watch-page capture contract recovers", async ({
     tab.id,
   );
 
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
 
   await expect(popup.locator("#primary-action")).toHaveText("Try again");
   await expect(popup.locator("#primary-action")).toBeEnabled();
@@ -2123,7 +2033,7 @@ for (const mismatch of ["protocol", "draft-schema", "missing-draft-schema"]) {
   test(`reloads a background with a ${label} mismatch before enabling generation`, async ({
     extension,
   }) => {
-    const { context, extensionId, worker } = extension;
+    const { context, worker } = extension;
     await openYouTubeFixture(context);
     const [tab] = await worker.evaluate(() =>
       chrome.tabs.query({ url: "https://www.youtube.com/watch*" }),
@@ -2171,14 +2081,7 @@ for (const mismatch of ["protocol", "draft-schema", "missing-draft-schema"]) {
       },
     );
 
-    const popupPromise = context.waitForEvent("page", (page) =>
-      page.url().includes("/popup/popup.html"),
-    );
-    await worker.evaluate(
-      (url) => chrome.tabs.create({ active: false, url }),
-      `chrome-extension://${extensionId}/popup/popup.html`,
-    );
-    const popup = await popupPromise;
+    const popup = await openPopupTab(extension);
 
     await expect(popup.locator("#status")).toBeHidden();
     await expect(popup.locator("#primary-action")).toHaveText(
@@ -2198,17 +2101,8 @@ for (const mismatch of ["protocol", "draft-schema", "missing-draft-schema"]) {
 }
 
 test("keeps Target-only Segments exportable", async ({ extension }) => {
-  const { context, extensionId, worker } = extension;
   const draft = createDraft();
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
 
   await expect(editor.locator("#language-pair")).toHaveCount(0);
   await expect(editor.locator("#preview-translation")).toHaveValue("");
@@ -2220,17 +2114,9 @@ test("keeps Target-only Segments exportable", async ({ extension }) => {
 test("autosaves compact fields and validates Target without row statuses", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { worker } = extension;
   const draft = createDraft({ translation: "Hello?" });
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
 
   await expect(editor.locator(".segment-row textarea")).toHaveCount(2);
   await expect(editor.locator("#segment-table")).toHaveJSProperty(
@@ -2298,7 +2184,7 @@ test("autosaves compact fields and validates Target without row statuses", async
 test("reveals generated Pinyin and preserves existing values", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { worker } = extension;
   const draft = createDraft();
   draft.segments.push({
     ...draft.segments[0],
@@ -2308,15 +2194,7 @@ test("reveals generated Pinyin and preserves existing values", async ({
     startMs: 4_250,
     target: "再见。",
   });
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
 
   const generate = editor.locator("#generate-pinyin");
   await expect(generate).toBeVisible();
@@ -2363,7 +2241,6 @@ test("reveals generated Pinyin and preserves existing values", async ({
 test("shows generated Pinyin in the table and synchronized preview", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
   const draft = createDraft({
     target: "Hello.",
     targetTrackName: "English",
@@ -2372,15 +2249,7 @@ test("shows generated Pinyin in the table and synchronized preview", async ({
   });
   draft.targetTrack.languageCode = "en";
   draft.translationTrack.languageCode = "zh-Hans";
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
   await expect(
     editor.locator("#translation-heading #generate-pinyin"),
   ).toBeVisible();
@@ -2423,18 +2292,9 @@ test("shows generated Pinyin in the table and synchronized preview", async ({
 test("hides Pinyin generation when neither caption track is Chinese", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
   const draft = createDraft({ target: "Hello.", targetTrackName: "English" });
   draft.targetTrack.languageCode = "en";
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
 
   await expect(editor.locator("#generate-pinyin")).toBeHidden();
   await expect(
@@ -2446,18 +2306,9 @@ test("hides Pinyin generation when neither caption track is Chinese", async ({
 test("keeps exact long cues selected without row statuses", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
   const draft = createDraft();
   draft.segments[0].endMs = draft.segments[0].startMs + 6_001;
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
 
   await expect(editor.locator(".row-status")).toHaveCount(0);
   await expect(
@@ -2957,17 +2808,9 @@ test("requires a new package when a completed download disappears", async ({
 test("reports autosave failure without replacing the stored Draft", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { worker } = extension;
   const draft = createDraft({ translation: "Hello." });
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
   await editor.evaluate(() => {
     chrome.storage.local.set = async () => {
       throw new Error("forced save failure");
@@ -3020,7 +2863,7 @@ test("invalidates a completed package when its Draft is regenerated", async ({
 test("Select all keeps Target-only rows valid and skips Segments without Target text", async ({
   extension,
 }) => {
-  const { context, extensionId, worker } = extension;
+  const { worker } = extension;
   const draft = createDraft();
   draft.segments.push({
     ...draft.segments[0],
@@ -3028,15 +2871,7 @@ test("Select all keeps Target-only rows valid and skips Segments without Target 
     selected: true,
     target: "",
   });
-  await setExtensionStorage(worker, { [`draft:${VIDEO_ID}`]: draft });
-  await context.route("https://www.youtube.com/embed/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "" }),
-  );
-
-  const editor = await context.newPage();
-  await editor.goto(
-    `chrome-extension://${extensionId}/editor/editor.html?video=${VIDEO_ID}`,
-  );
+  const editor = await openPackageDraftEditor(extension, draft);
   await expect(editor.locator(".row-status")).toHaveCount(0);
 
   await editor.locator("#select-all").click();
@@ -3290,7 +3125,7 @@ test("reloads a stale background and resumes package download once", async ({
 test("fresh generation replaces saved selections and selects every Segment", async ({
   extension,
 }) => {
-  const { context, extensionId, messenger, worker } = extension;
+  const { context, messenger, worker } = extension;
   const saved = createDraft({ translation: "Old text." });
   saved.segments[0].selected = false;
   await setExtensionStorage(worker, {
@@ -3305,14 +3140,7 @@ test("fresh generation replaces saved selections and selects every Segment", asy
     sourceTab.id,
   );
 
-  const popupPromise = context.waitForEvent("page", (page) =>
-    page.url().includes("/popup/popup.html"),
-  );
-  await worker.evaluate(
-    (url) => chrome.tabs.create({ active: false, url }),
-    `chrome-extension://${extensionId}/popup/popup.html`,
-  );
-  const popup = await popupPromise;
+  const popup = await openPopupTab(extension);
   await expect(popup.locator("#primary-action")).toHaveText("Editor Preview");
   await expect(popup.locator("#primary-action")).toBeEnabled();
 
@@ -3406,6 +3234,17 @@ async function clickPackageDownload(page) {
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#download-apkg").click();
   return downloadPromise;
+}
+
+async function openPopupTab({ context, extensionId, worker }) {
+  const popupPromise = context.waitForEvent("page", (page) =>
+    page.url().includes("/popup/popup.html"),
+  );
+  await worker.evaluate(
+    (url) => chrome.tabs.create({ active: false, url }),
+    `chrome-extension://${extensionId}/popup/popup.html`,
+  );
+  return popupPromise;
 }
 
 async function openToolbarPopup({ context, extensionId, worker }) {
@@ -3530,35 +3369,28 @@ async function waitForToolbarPopup({
   };
 }
 
-async function installDeferredPopupPermission(
-  worker,
-  initiallyGranted,
-  action = "package",
-) {
-  await worker.evaluate(
-    ({ granted, action }) => {
-      globalThis.__popupPermissionRequestStarted = false;
-      globalThis.__resolvePopupPermissionRequest = undefined;
-      const contains = chrome.permissions.contains.bind(chrome.permissions);
-      const request = chrome.permissions.request.bind(chrome.permissions);
-      const matches = (permissions) =>
-        action === "preview"
-          ? permissions.origins?.includes("https://www.youtube.com/*")
-          : permissions.permissions?.includes("downloads");
-      chrome.permissions.contains = async (permissions) =>
-        matches(permissions) ? granted : contains(permissions);
-      chrome.permissions.request = (permissions) => {
-        if (!matches(permissions)) {
-          return request(permissions);
-        }
-        globalThis.__popupPermissionRequestStarted = true;
-        return new Promise((resolve) => {
-          globalThis.__resolvePopupPermissionRequest = resolve;
-        });
-      };
-    },
-    { granted: initiallyGranted, action },
-  );
+async function installDeferredPopupPermission(worker, action) {
+  await worker.evaluate((action) => {
+    globalThis.__popupPermissionRequestStarted = false;
+    globalThis.__resolvePopupPermissionRequest = undefined;
+    const contains = chrome.permissions.contains.bind(chrome.permissions);
+    const request = chrome.permissions.request.bind(chrome.permissions);
+    const matches = (permissions) =>
+      action === "preview"
+        ? permissions.origins?.includes("https://www.youtube.com/*")
+        : permissions.permissions?.includes("downloads");
+    chrome.permissions.contains = async (permissions) =>
+      matches(permissions) ? false : contains(permissions);
+    chrome.permissions.request = (permissions) => {
+      if (!matches(permissions)) {
+        return request(permissions);
+      }
+      globalThis.__popupPermissionRequestStarted = true;
+      return new Promise((resolve) => {
+        globalThis.__resolvePopupPermissionRequest = resolve;
+      });
+    };
+  }, action);
 }
 
 async function installPackageSpies(context) {

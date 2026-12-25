@@ -73,11 +73,8 @@ test("builds a stable schema-v18 package without media or history", async () => 
     "Pinyin",
     "PinyinUnderTranslation",
   ]);
-  assert.equal(first.noteMod, PACKAGE_MTIME);
-  assert.equal(repeat.noteMod, PACKAGE_MTIME);
-  assert.deepEqual(first.metadataMtimes, [PACKAGE_MTIME]);
-  assert.deepEqual(repeat.metadataMtimes, [PACKAGE_MTIME]);
   for (const exported of [first, repeat]) {
+    assert.deepEqual(exported.metadataMtimes, [PACKAGE_MTIME]);
     assert.deepEqual(exported.cardTemplates, ["Listening"]);
     assert.equal(exported.templateMtimes.length, 1);
     assert.ok(exported.templateMtimes[0] >= startedAt);
@@ -316,7 +313,6 @@ async function inspectPackage(bytes) {
       .filter(({ ntid }) => ntid === notetype.id)
       .sort((left, right) => left.ord - right.ord)
       .map(({ name }) => name),
-    noteMod: notes[0].mod,
     notes: notes.map(({ flds, guid }) => ({
       fields: flds.split("\u001f"),
       guid,

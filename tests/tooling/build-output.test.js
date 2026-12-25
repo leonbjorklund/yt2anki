@@ -26,25 +26,13 @@ test("a disposable build leaves stable dist untouched", async () => {
   const outputDir = join(temporaryRoot, "extension");
 
   try {
-    const result = spawnSync(
-      process.execPath,
-      [join(root, "scripts", "build.mjs"), "--out-dir", outputDir],
-      { cwd: root, encoding: "utf8" },
-    );
+    const result = runBuild(["--out-dir", outputDir]);
 
-    assert.equal(result.status, 0, `${result.stdout ?? ""}${result.stderr ?? ""}`);
+    assert.equal(result.status, 0, output(result));
     const manifest = JSON.parse(await readFile(join(outputDir, "manifest.json"), "utf8"));
     assert.equal(manifest.name, "yt2anki");
-    const verification = spawnSync(
-      process.execPath,
-      [join(root, "scripts", "verify-build.mjs"), "--dir", outputDir],
-      { cwd: root, encoding: "utf8" },
-    );
-    assert.equal(
-      verification.status,
-      0,
-      `${verification.stdout ?? ""}${verification.stderr ?? ""}`,
-    );
+    const verification = runVerify(["--dir", outputDir]);
+    assert.equal(verification.status, 0, output(verification));
     assert.deepEqual(await snapshotDirectory(stableDist), before);
   } finally {
     await rm(temporaryRoot, { force: true, recursive: true });
@@ -176,15 +164,11 @@ test("a rebuild removes stale files and directories", async () => {
 test("a disposable build refuses an unowned temporary root", async () => {
   const temporaryRoot = await mkdtemp(join(tmpdir(), "build-guard-test-"));
   try {
-    const result = spawnSync(
-      process.execPath,
-      [join(root, "scripts", "build.mjs"), "--out-dir", join(temporaryRoot, "extension")],
-      { cwd: root, encoding: "utf8" },
-    );
+    const result = runBuild(["--out-dir", join(temporaryRoot, "extension")]);
 
     assert.notEqual(result.status, 0);
     assert.match(
-      `${result.stdout ?? ""}${result.stderr ?? ""}`,
+      output(result),
       /--out-dir must be inside an OS temporary directory named yt2anki-\*/u,
     );
   } finally {

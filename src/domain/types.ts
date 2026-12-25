@@ -25,7 +25,7 @@ export interface CaptionCue {
   text: string;
 }
 
-export interface PreciseCaptionEvent {
+interface PreciseCaptionEvent {
   aAppend?: 1;
   dDurationMs: number;
   segs: Array<{ utf8: string }>;

@@ -53,6 +53,7 @@ test("rejects malformed AppMessage fields and options", () => {
       tabId: 1,
       targetTrackId: " ",
       type: "generate-package",
+      videoId: "abcdefghijk",
     },
     {
       tabId: 1,

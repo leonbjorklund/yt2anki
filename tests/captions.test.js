@@ -106,7 +106,6 @@ test("collapses only explicitly marked same-interval JSON3 rolling updates", () 
 test("builds stable selected Target-only Segments", async () => {
   const input = {
     captions: [{ endMs: 1_200, startMs: 800, text: "对。" }],
-    durationMs: 2_000,
     track: track(".zh-Hans", "zh-Hans"),
     videoId: "abcdefghijk",
   };
